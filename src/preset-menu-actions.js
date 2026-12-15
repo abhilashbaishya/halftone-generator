@@ -6,6 +6,9 @@ export function mountPresetMenuActions(popup, trigger, getProps) {
   list.className = 'studio-preset-list';
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', 'Presets');
+  // DialKit focuses the selected option as the menu opens. Moving a focused
+  // node drops focus to the page, so hand it back once the rows are in place.
+  const focused = document.activeElement;
   list.append(...popup.querySelectorAll('.dialkit-select-option'));
   const footer = document.createElement('div');
   footer.className = 'studio-preset-menu-actions';
@@ -30,6 +33,7 @@ export function mountPresetMenuActions(popup, trigger, getProps) {
   });
   footer.append(row, hint);
   popup.append(list, footer);
+  if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
   const semantics = () => {
     if (popup.getAttribute('role') !== 'dialog') popup.setAttribute('role', 'dialog');
     trigger.setAttribute('aria-haspopup', 'dialog');

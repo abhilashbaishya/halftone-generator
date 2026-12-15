@@ -14,6 +14,11 @@ const defaults = {
 function emit() {
   browser.dispatchEvent(new browser.CustomEvent(studio.eventName, { detail: structuredClone(state) }));
 }
+// DialKit 3 keeps a closed popup in place, hidden and inert, while it animates out.
+function shown(selector) {
+  return [...document.querySelectorAll(selector)].find((node) => !node.closest('[aria-hidden="true"]')) ?? null;
+}
+
 function key(node, key, extra = {}) {
   node.dispatchEvent(new browser.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
 }
@@ -23,7 +28,7 @@ function findButton(text) {
 
 beforeEach(() => {
   browser = new Window({ url: "http://localhost:5173", width: 1440, height: 1000 });
-  for (const name of ["document", "HTMLButtonElement", "HTMLInputElement", "HTMLElement", "Element", "MutationObserver", "ResizeObserver", "CustomEvent", "ImageData"])
+  for (const name of ["document", "HTMLButtonElement", "HTMLInputElement", "HTMLElement", "Element", "MutationObserver", "ResizeObserver", "CustomEvent", "ImageData", "ShadowRoot", "Node", "DocumentFragment", "SVGElement"])
     globalThis[name] = browser[name];
   globalThis.window = browser;
   globalThis.getComputedStyle = browser.getComputedStyle.bind(browser);
@@ -56,7 +61,7 @@ beforeEach(() => {
   savedName = null;
   state = {
     settings: { ...defaults }, theme: "dark", selectedPreset: "Default", presetModified: false,
-    isCustomPreset: false, presets: [{ value: "Default", label: "Default" }, { value: "Poster", label: "Poster" }],
+    isCustomPreset: false, presets: [{ value: "Default", label: "Default" }, { value: "Poster", label: "Poster" }, { value: "Blueprint", label: "Blueprint" }],
     export: { format: "png", exporting: false }, uploadError: "", hasUserImage: false,
     motion: { playing: false, fps: 16 }
   };
@@ -118,9 +123,9 @@ test("preset dropdown supports keyboard selection and restores trigger focus", a
   assert.ok(document.querySelector('[role="listbox"]'));
   key(document.activeElement, "End");
   key(document.activeElement, "Enter");
-  assert.equal(state.selectedPreset, "Poster");
+  assert.equal(state.selectedPreset, "Blueprint");
   assert.equal(document.activeElement, trigger);
-  assert.equal(document.querySelector('[role="listbox"]'), null);
+  assert.equal(shown('[role="listbox"]'), null);
 });
 
 test('screenshot shortcuts never add focus rings after a click, while keyboard navigation does', async () => {
@@ -165,9 +170,10 @@ test('visual preset options preserve selection and distinguish built-in samples 
   assert.equal(options[2].querySelector('.studio-preset-description').textContent, 'Your saved preset');
   options[1].dispatchEvent(new browser.MouseEvent('click', { bubbles: true, detail: 1 }));
   assert.equal(state.selectedPreset, 'fine');
-  assert.equal(document.querySelector('.studio-preset-menu'), null);
+  assert.equal(shown('.studio-preset-menu'), null);
   await Promise.resolve();
-  assert.notEqual(document.activeElement, trigger);
+  // DialKit 3 returns focus to the trigger; a pointer choice must not show a ring.
+  assert.notEqual(document.documentElement.dataset.keyboardFocus, 'true');
   key(trigger, 'ArrowDown');
   await new Promise((resolve) => browser.requestAnimationFrame(resolve));
   popup = document.querySelector('.studio-preset-menu');
@@ -179,49 +185,33 @@ test('visual preset options preserve selection and distinguish built-in samples 
   assert.equal(document.activeElement, trigger);
 });
 
-test('preset menu fades out without keeping interactive options and clears an interrupted exit', async (t) => {
+test('desktop preset menu leaves its motion to DialKit and closes to a hidden, inert menu', async (t) => {
   const prototype = browser.HTMLElement.prototype;
   const original = prototype.animate;
-  const animations = [];
+  const ours = [];
   prototype.animate = function(frames, options) {
-    let finish;
-    const animation = { node: this, frames, options, cancelled: false,
-      finished: new Promise((resolve) => { finish = resolve; }),
-      cancel() { this.cancelled = true; }, finish: () => finish() };
-    animations.push(animation);
-    return animation;
+    if (options?.duration === 200 || options?.duration === 150) ours.push(options);
+    return { finished: new Promise(() => {}), cancel() {} };
   };
   t.after(() => { if (original) prototype.animate = original; else delete prototype.animate; });
   const trigger = document.querySelector('.dialkit-select-trigger');
   trigger.click();
   await new Promise((resolve) => browser.requestAnimationFrame(resolve));
-  assert.equal(animations[0].options.duration, 200);
+  assert.ok(shown('.studio-preset-menu'));
   assert.equal(trigger.getAttribute('aria-expanded'), 'true');
   document.querySelector('.studio-preset-option').click();
   await new Promise((resolve) => browser.requestAnimationFrame(resolve));
-  const exit = document.querySelector('.studio-preset-menu-exit');
-  assert.ok(exit);
-  assert.equal(exit.inert, true);
-  assert.equal(exit.getAttribute('aria-hidden'), 'true');
-  assert.equal(exit.hasAttribute('role'), false);
-  assert.equal(exit.querySelectorAll('[id]').length, 0);
-  assert.equal(animations[1].options.duration, 150);
   assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(shown('.studio-preset-menu'), null, 'the closing menu is hidden from assistive technology');
+  assert.equal(document.querySelector('.studio-preset-menu-exit'), null, 'no second copy fades out');
+  assert.equal(ours.length, 0, 'the studio adds no desktop menu animation of its own');
   trigger.click();
-  assert.equal(document.querySelector('.studio-preset-menu-exit'), null);
   await new Promise((resolve) => browser.requestAnimationFrame(resolve));
-  assert.equal(animations[1].cancelled, true);
-  assert.ok(document.querySelector('.studio-preset-menu'));
-  animations[1].finish();
-  await Promise.resolve();
-  assert.ok(document.querySelector('.studio-preset-menu'), 'old exit cannot remove a reopened menu');
+  assert.ok(shown('.studio-preset-menu'), 'reopening during the exit shows the menu again');
   key(document.activeElement, 'Escape');
   await new Promise((resolve) => browser.requestAnimationFrame(resolve));
-  assert.equal(document.querySelector('.studio-preset-menu'), null);
+  assert.equal(shown('.studio-preset-menu'), null);
   assert.equal(document.activeElement, trigger);
-  animations.at(-1).finish();
-  await Promise.resolve();
-  assert.equal(document.querySelector('.studio-preset-menu-exit'), null);
 });
 
 test('preset exit waits beyond a microtask checkpoint for the menu to be removed', async (t) => {
@@ -264,7 +254,7 @@ test('reduced motion skips preset entrance and exit animation', async (t) => {
   key(document.activeElement, 'Escape');
   await Promise.resolve();
   assert.equal(document.querySelector('.studio-preset-menu-exit'), null);
-  assert.equal(document.querySelector('.studio-preset-menu'), null);
+  assert.equal(shown('.studio-preset-menu'), null);
   assert.equal(document.activeElement, trigger);
 });
 
@@ -504,7 +494,7 @@ test("color picker starts at the color field without format tabs and returns foc
   assert.ok(popup.querySelector('[aria-label="Hue"]'));
   assert.ok(popup.querySelector('[aria-label="Opacity"]'));
   key(document.activeElement, 'Escape');
-  assert.equal(document.querySelector('.dialkit-color-popover'), null);
+  assert.equal(shown('.dialkit-color-popover'), null);
   assert.equal(document.activeElement, swatch);
 });
 
@@ -577,7 +567,7 @@ test("Shift-Tab leaves the simplified picker and opening preserves pasted CSS co
   swatch.click();
   assert.equal(state.settings.inkColor, 'oklch(0.65 0.2 30 / 0.5)');
   key(document.activeElement, 'Tab', { shiftKey: true });
-  assert.equal(document.querySelector('.dialkit-color-popover'), null);
+  assert.equal(shown('.dialkit-color-popover'), null);
   assert.equal(document.activeElement, swatch);
 });
 
@@ -693,14 +683,14 @@ test('phone preset and color pickers open as sheets while desktop keeps popovers
   assert.equal(color.classList.contains('studio-phone-sheet'), true);
   assert.equal(document.activeElement, color.querySelector('.dialkit-color-plane'));
   browser.happyDOM.setWindowSize({ width: 1024, height: 768 });
-  assert.equal(document.querySelector('.dialkit-color-popover'), null);
+  assert.equal(shown('.dialkit-color-popover'), null);
 
   browser.happyDOM.setWindowSize({ width: 390, height: 844 });
   tabs[1].click();
   presetTrigger.click();
   assert.ok(document.querySelector('.studio-preset-menu.studio-phone-sheet'));
   browser.happyDOM.setWindowSize({ width: 1024, height: 768 });
-  assert.equal(document.querySelector('.studio-preset-menu'), null);
+  assert.equal(shown('.studio-preset-menu'), null);
 });
 
 test('entering phone landscape closes any open top-layer sheet', async () => {
@@ -720,7 +710,7 @@ test('entering phone landscape closes any open top-layer sheet', async () => {
   assert.ok(document.querySelector('.studio-preset-menu.studio-phone-sheet'));
   landscape.matches = true;
   landscape.dispatchEvent(new browser.Event('change'));
-  assert.equal(document.querySelector('.studio-preset-menu'), null);
+  assert.equal(shown('.studio-preset-menu'), null);
 
   landscape.matches = false;
   landscape.dispatchEvent(new browser.Event('change'));
@@ -783,12 +773,11 @@ test('phone sheets use a slower entrance and a shorter exit', async (t) => {
   const trigger = document.querySelector('.dialkit-select-trigger');
   trigger.click();
   assert.equal(animations.at(-1).options.duration, 220);
+  const sheet = document.querySelector('.studio-preset-menu.studio-phone-sheet');
   document.querySelector('.studio-preset-option').click();
   await new Promise((resolve) => browser.requestAnimationFrame(resolve));
-  assert.equal(animations.at(-1).options.duration, 160);
-  const presetExit = document.querySelector('.studio-preset-menu-exit');
-  assert.equal(presetExit.classList.contains('studio-phone-sheet'), true);
-  assert.equal(presetExit.classList.contains('studio-phone-sheet-exit'), true);
+  // DialKit 3 keeps the sheet in place while it closes; the slide plays on it.
+  assert.ok(animations.some((animation) => animation.node === sheet && animation.options.duration === 160));
 
   document.querySelectorAll('.mobile-editor-tabs > button')[2].click();
   const swatch = document.querySelector('.dialkit-color-swatch');

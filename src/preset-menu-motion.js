@@ -48,11 +48,16 @@ function anchorTransformOrigin(popup, trigger) {
 
 // DialKit owns focus and selection. A non-interactive visual copy lets its
 // immediate close remain accessible while the surface finishes fading away.
+// DialKit 3 animates select dropdowns itself and keeps them in place until
+// that exit finishes. For those (nativeMotion), only phone sheets get our
+// slide, played on the live node; other popups are still removed at once, so
+// they fade out as a copy.
 function mountPopupMotion(host, trigger, {
   enabled = () => true,
   optionSelector = '',
   liveClass,
-  exitClass
+  exitClass,
+  nativeMotion = false
 }) {
   let current, entering, exiting, exitAnimation, pending, destroyed = false;
   let closeFrame = 0;
@@ -94,7 +99,19 @@ function mountPopupMotion(host, trigger, {
     closeFrame = requestAnimationFrame(() => {
       closeFrame = 0;
       if (pending === popup) pending = undefined;
-      if (destroyed || !host.isConnected || popup.isConnected || current !== popup) return;
+      if (destroyed || !host.isConnected || current !== popup) return;
+      if (popup.isConnected) {
+        if (!nativeMotion || trigger.getAttribute('aria-expanded') === 'true') return;
+        current = undefined;
+        entering?.cancel();
+        if (!popup.classList.contains('studio-phone-sheet')) return;
+        const motion = PHONE_SHEET_MOTION;
+        // Added after DialKit's exit, so it wins until DialKit removes the node.
+        popup.animate([from, { opacity: 0, transform: motion.exitTransform }], {
+          duration: motion.exitDuration, easing: motion.exitEasing, fill: 'forwards'
+        }).finished.catch(() => {});
+        return;
+      }
       current = undefined;
       entering?.cancel();
       clearExit();
@@ -136,6 +153,7 @@ function mountPopupMotion(host, trigger, {
       entering?.cancel();
       current = popup;
       if (!canAnimate(popup)) return;
+      if (nativeMotion && !popup.classList.contains('studio-phone-sheet')) return;
       anchorTransformOrigin(popup, trigger);
       entering = popup.animate([from, { opacity: 1, transform: 'none' }], {
         duration: motion.enterDuration, easing: motion.enterEasing
@@ -156,7 +174,8 @@ export function mountPresetMenuMotion(host, trigger) {
   return mountPopupMotion(host, trigger, {
     optionSelector: '.dialkit-select-option, .studio-preset-file-action',
     liveClass: 'studio-preset-menu',
-    exitClass: 'studio-preset-menu-exit'
+    exitClass: 'studio-preset-menu-exit',
+    nativeMotion: true
   });
 }
 

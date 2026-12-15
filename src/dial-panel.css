@@ -783,6 +783,13 @@ html.light .studio-preset-sample {
   max-width: 150px;
 }
 
+/* DialKit 3 wraps the value in a full-width field; keep it beside the swatch. */
+.halftone-dialkit .dialkit-color-field {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
 .halftone-dialkit .dialkit-color-popover {
   --dial-row-gap: 7px;
   --dial-row-height: 40px;

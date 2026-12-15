@@ -450,7 +450,7 @@ export function mountStudioPanel(studio) {
   for (const [key, label] of [["inkColor", "Ink"], ["paperColor", "Paper"]]) {
     const host = element("div", "studio-control-host");
     colors.append(host);
-    const props = { label, value: state.settings[key], onChange: (value) => studio.setSetting(key, value) };
+    const props = { label, value: state.settings[key], allowGradient: false, onChange: (value) => studio.setSetting(key, value) };
     const control = mountColorControl(host, props);
     controls.push(control);
     const swatch = host.querySelector('.dialkit-color-swatch');
