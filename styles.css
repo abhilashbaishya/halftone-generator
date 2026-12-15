@@ -271,6 +271,11 @@ body {
   overflow: hidden;
 }
 
+/* Browsers give form controls their own font; DialKit 3 no longer resets it. */
+button, input, select, textarea {
+  font-family: inherit;
+}
+
 h1, h2, p {
   margin: 0;
 }

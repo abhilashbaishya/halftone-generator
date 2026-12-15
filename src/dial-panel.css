@@ -11,6 +11,11 @@
   font-family: var(--font-sans);
 }
 
+/* DialKit 3 sets system-ui on its buttons, inputs and readouts. */
+.dialkit-root.halftone-dialkit * {
+  font-family: var(--font-sans);
+}
+
 /* The --ref-* palette lives in styles.css so the rail chrome and this panel
    share one source of truth. Matches DialKit's own [data-theme] specificity
    so these mappings win in both themes. */
@@ -781,6 +786,13 @@ html.light .studio-preset-sample {
 
 .halftone-dialkit .dialkit-color-value {
   max-width: 150px;
+}
+
+/* DialKit 3 wraps the value in a full-width field; keep it beside the swatch. */
+.halftone-dialkit .dialkit-color-field {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .halftone-dialkit .dialkit-color-popover {
