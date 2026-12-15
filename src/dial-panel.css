@@ -11,6 +11,11 @@
   font-family: var(--font-sans);
 }
 
+/* DialKit 3 sets system-ui on its buttons, inputs and readouts. */
+.dialkit-root.halftone-dialkit * {
+  font-family: var(--font-sans);
+}
+
 /* The --ref-* palette lives in styles.css so the rail chrome and this panel
    share one source of truth. Matches DialKit's own [data-theme] specificity
    so these mappings win in both themes. */
